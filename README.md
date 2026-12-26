@@ -17,7 +17,7 @@ A lightweight, command-line AI assistant built in Python using the OpenAI API. T
 
 This application connects to a Large Language Model (LLM) and extends its capabilities using **Function Calling** (Tool Use). Instead of just answering based on pre-trained data, the assistant executes local Python code to fetch real-time information before replying.
 
-### 1. The Core Engine (`main.py`)
+### 1. The Core Engine (`simple_ai_assistant.py`)
 This file acts as the brain and the orchestrator of the application. 
 
 * **Environment Setup:** It uses `python-dotenv` to load the API key, Base URL, and Model Name from a `.env` file securely. 
@@ -39,50 +39,43 @@ This file defines what the assistant is capable of doing.
 If you type: *"What is the weather like in my city right now?"*
 
 1. The LLM receives the prompt, realizes it doesn't know your city, and calls `get_user_city()`.
-2. The script executes the tool and returns `"Hydrabad"`.
-3. The LLM reads "Hydrabad", realizes it needs the weather, and calls `get_city_weather(city="Hydrabad")`.
-4. The script fetches the data from `wttr.in/Hydrabad` and returns the weather text.
+2. The script executes the tool and returns `"Hyderabad"`.
+3. The LLM reads "Hyderabad", realizes it needs the weather, and calls `get_city_weather(city="Hyderabad")`.
+4. The script fetches the data from `wttr.in/Hyderabad` and returns the weather text.
 5. The LLM reads the weather text and generates the final response: *"It is currently 32°C and sunny in Hyderabad."*
 
-## Prerequisites
+## macOS setup with Ollama
 
-* Python 3.7+
-* An OpenAI API key (or a local equivalent)
+### Run the assistant
 
-## Installation
+If Ollama isn't already running, run `ollama serve` in Terminal and leave it open. In a second tab, run these commands from the project folder.
 
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/AbdullaTech06/simple-ai-assistant.git](https://github.com/AbdullaTech06/simple-ai-assistant.git)
-   cd simple-ai-assistant
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   pip install openai python-dotenv requests
-   ```
-   *(Note: Ensure you have the `Utilities/utilities.py` file containing the `log` function as referenced in the code, or replace `log` with standard `print` statements).*
-
-3. **Configure Environment Variables:**
-   Create a `.env` file in the root directory and add your configuration:
-   ```ini
-   API_KEY=your_api_key_here
-   BASE_URL=[https://api.openai.com/v1](https://api.openai.com/v1)  # Or your custom local URL
-   MODEL=gpt-4o-mini                   # Or your preferred model
-   ```
-
-## Usage
-
-Run the main script to start the assistant:
-
-```bash
-python main.py
+```sh
+source .venv-mac/bin/activate
+python simple_ai_assistant.py
 ```
 
-* **Chat:** Type your message at the `Abdulla :` prompt and press Enter.
-* **Exit:** Type `exit`, `quit`, `bye`, or `goodbye` to end the session.
+Type `exit` to quit the assistant. Press Control-C in the first tab to stop Ollama. Chat runs locally. Weather requests send the requested city to wttr.in.
 
-## Project Structure
+### First-time installation
 
-* `main.py`: Contains the primary chat loop, API client initialization, and multi-step tool execution logic.
-* `tools.py`: Defines the available functions, the JSON schema required by the OpenAI API, and the execution handler (`run_tool`).
+For a fresh installation with Homebrew, run these commands from the project folder.
+
+```sh
+brew install ollama python@3.15
+python3.15 -m venv .venv-mac
+.venv-mac/bin/python -m pip install -r requirements.txt
+ollama serve
+```
+
+Leave that terminal open. In another terminal, run `ollama pull llama3.2:3b`. Once the download finishes you can stop the first terminal with Control-C.
+
+Create a file named `.env` in the project folder with these settings. The placeholder API key lets the OpenAI Python client connect to Ollama.
+
+```ini
+BASE_URL=http://127.0.0.1:11434/v1
+API_KEY=ollama
+MODEL=llama3.2:3b
+```
+
+For a different tool-capable model, pull it with Ollama and update `MODEL` to match its name in `ollama list`. If you already have a server running, you can run the chat directly with `.venv-mac/bin/python simple_ai_assistant.py`.

@@ -13,7 +13,7 @@ def get_city_weather(city):
     return response.text
 
 def get_user_city():
-    return "Hydrabad"
+    return "Hyderabad"
 
 TOOLS=[
     {

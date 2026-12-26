@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 from openai import OpenAI
 from dotenv import load_dotenv
 
@@ -18,14 +19,25 @@ stream=client.chat.completions.create(
     stream=True,
 )
 
-full_response=""
+calls={}
 
 for chunk in stream:
     if not chunk.choices:
         continue
-
     delta=chunk.choices[0].delta
-    if delta.tool_calls:
-        print(delta.tool_calls,end="",flush=True)
 
-print(f"\nFull response: {full_response}")
+    for tc in (delta.tool_calls or []):
+        obj = calls.setdefault(
+            tc.index,
+            SimpleNamespace(id=None,function=SimpleNamespace(name="",arguments="")),
+        )
+        if tc.id:
+            obj.id=tc.id
+        if tc.function and tc.function.name:
+            obj.function.name+=tc.function.name
+        if tc.function and tc.function.arguments:
+            obj.function.arguments+=tc.function.arguments
+
+calls_list=[]
+for key in sorted(calls):
+    calls_list.append(calls[key])
