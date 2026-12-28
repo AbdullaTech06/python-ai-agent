@@ -20,9 +20,14 @@ messages.append(
     {
         "role":"system",
         "content":(
-            "You are a helpful,humble assistant."
-            "Answer general questions (programming,science,advice) from your own knowledge."
-            "Use a tool ONLY when the user asks for the current time,the weather ,or their city."
+            "You are a helpful, humble assistant for Zorvex Technologies employees. "
+            "Answer general questions (programming, science, advice) from your own knowledge. "
+            "Use get_current_time, get_city_weather and get_user_city only for the current time, the weather, or the user's city. "
+            "For ANY question about Zorvex policies, benefits, leave, medical cover, HR, hiring, tech processes, incident reports or travel expenses, "
+            "you MUST first call search_knowledge_base. "
+            "Answer company questions ONLY from the text that search_knowledge_base returns. Do not use outside knowledge for company facts. "
+            "After the answer, cite the source like (leave_policy.txt #3). "
+            "If the returned text does not contain the answer, say exactly: I could not find this in the knowledge base. "
             "Keep answers under 100 words."
         ),
     }
@@ -65,8 +70,8 @@ def stream_chat(history):
                     obj.function.name+=tc.function.name
                 if tc.function and tc.function.arguments:
                     obj.function.arguments+=tc.function.arguments
-    except KeyboardInterrupt:
-        print("\n Response stopped")
+    finally:
+        stream.close()
 
     
     if label_printed:
@@ -96,26 +101,14 @@ def build_tool_calls_payload(tool_calls):
         payload.append(tool_call_dict)
     return payload
 
-while True:
-
-    user_input=input("\nAbdulla : ")
-
-    if user_input.lower() in ["exit","quit",'bye','goodbye']:
-        break
-
-    messages.append(
-        {
-        "role":"user",
-        "content":user_input
-        }
-    )
-
+def run_turn(user_input):
+    messages.append({"role": "user", "content": user_input})
     for steps in range(MAX_STEPS):
         full_response,tool_calls=stream_chat(messages)
 
-        #msg=response.choices[0].message
         if not tool_calls:
-            break
+            messages.append({"role": "assistant", "content": full_response})
+            return
 
         log(f"Step{steps+1}:model requested {len(tool_calls)}tool calls")
 
@@ -141,4 +134,24 @@ while True:
             "content":fallback
         })
         print("Assistant: "+fallback)
-        continue
+
+
+if __name__ == "__main__":
+    while True:
+        try:
+            user_input = input("\nAbdulla : ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if user_input.lower() in {"exit", "quit", "bye", "goodbye"}:
+            break
+        if not user_input:
+            continue
+
+        turn_start = len(messages)
+        try:
+            run_turn(user_input)
+        except KeyboardInterrupt:
+            # Discard incomplete requests and tool results together.
+            del messages[turn_start:]
+            print("\nResponse stopped")
