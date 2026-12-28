@@ -1,81 +1,105 @@
-# Simple AI Assistant
+# Python AI Agent
 
-A lightweight, command-line AI assistant built in Python using the OpenAI API. This project demonstrates how to implement a continuous chat loop with robust function-calling (tool use) capabilities, allowing the assistant to fetch real-time data to answer user queries.
+A terminal assistant that runs Qwen 3 8B locally through Ollama. It streams replies, remembers the current conversation, and can look up company policies in a folder of text files.
 
-## Features
+**Try asking** “How much maternity leave does Zorvex offer?”
 
-* **Interactive CLI:** A continuous conversation loop that remains active until the user exits.
-* **Function Calling (Tools):** The assistant can autonomously decide to use built-in tools to gather information before responding. 
-* **Current Tools Included:**
-  * `get_current_time`: Fetches the current local date and time.
-  * `get_city_weather`: Retrieves real-time weather for any city using `wttr.in`.
-  * `get_user_city`: Identifies the user's default location (currently set to Hyderabad).
-* **Multi-step Execution:** Supports up to 5 iterative tool calls per query to handle complex requests while preventing infinite loops.
-* **Custom LLM Support:** Easily configure the base URL to connect to local models (like Ollama or LM Studio) or other OpenAI-compatible APIs.
+> Zorvex offers 26 weeks of paid maternity leave. (leave_policy.txt #3)
 
-## How It Works
+The citation points to the fourth section of [the sample leave policy](knowledge_base/leave_policy.txt). Section numbers start at zero.
 
-This application connects to a Large Language Model (LLM) and extends its capabilities using **Function Calling** (Tool Use). Instead of just answering based on pre-trained data, the assistant executes local Python code to fetch real-time information before replying.
+## Quick start
 
-### 1. The Core Engine (`simple_ai_assistant.py`)
-This file acts as the brain and the orchestrator of the application. 
+Install [Ollama](https://ollama.com/download) and Python 3.10 or newer. The commands below use a macOS or Linux terminal.
 
-* **Environment Setup:** It uses `python-dotenv` to load the API key, Base URL, and Model Name from a `.env` file securely. 
-* **Conversation Memory:** It maintains a `messages` list acting as the assistant's memory. Every user input, assistant reply, and tool output is appended here so the LLM retains context.
-* **The Multi-Step Tool Loop (ReAct Pattern):** When a question is asked, the assistant enters a `MAX_STEPS = 5` loop:
-  1. It evaluates the conversation and available tools to decide the next action.
-  2. If real-world data is needed, it issues a **tool call request**.
-  3. The script intercepts this, runs the requested Python function, and appends the result to the `messages` list.
-  4. It sends this updated context back to the LLM to generate the final human-readable response. 
+1. Start Ollama if it isn't already running. Leave this terminal open.
 
-### 2. The Tool Set (`tools.py`)
-This file defines what the assistant is capable of doing.
+   ```sh
+   ollama serve
+   ```
 
-* **The Python Functions:** Standard Python functions (`get_current_time`, `get_city_weather`, `get_user_city`) handle the actual logic, like making HTTP requests to `wttr.in`.
-* **The `TOOLS` Schema:** A JSON schema describes each function, its purpose, and required arguments. This schema is passed to the LLM on every API call so it knows what tools are available.
-* **The Execution Dispatcher (`run_tool`):** Maps the LLM's tool request to the actual Python function, parses the arguments safely, executes the function, and returns the output. A `try/except` block ensures API failures do not crash the application.
+2. In another terminal, download both models.
 
-### 3. Example Workflow
-If you type: *"What is the weather like in my city right now?"*
+   ```sh
+   ollama pull qwen3:8b
+   ollama pull nomic-embed-text
+   ```
 
-1. The LLM receives the prompt, realizes it doesn't know your city, and calls `get_user_city()`.
-2. The script executes the tool and returns `"Hyderabad"`.
-3. The LLM reads "Hyderabad", realizes it needs the weather, and calls `get_city_weather(city="Hyderabad")`.
-4. The script fetches the data from `wttr.in/Hyderabad` and returns the weather text.
-5. The LLM reads the weather text and generates the final response: *"It is currently 32°C and sunny in Hyderabad."*
+3. Clone the project and install the dependencies.
 
-## macOS setup with Ollama
+   ```sh
+   git clone https://github.com/AbdullaTech06/python-ai-agent.git
+   cd python-ai-agent
+   python3 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install -r requirements.txt
+   cp -n .env.example .env
+   python simple_ai_assistant.py
+   ```
 
-### Run the assistant
+On later runs, activate your environment and run `python simple_ai_assistant.py` from the project root. If you already use `.venv-mac`, activate it with `source .venv-mac/bin/activate`.
 
-If Ollama isn't already running, run `ollama serve` in Terminal and leave it open. In a second tab, run these commands from the project folder.
+## Using the agent
 
-```sh
-source .venv-mac/bin/activate
-python simple_ai_assistant.py
+| Try asking | What happens |
+| --- | --- |
+| Explain a Python list in one sentence. | Qwen streams a direct answer. |
+| Show me an example of that. | The agent sends earlier turns from this session with your question. |
+| What time is it? | A Python function reads the computer's local clock. |
+| What's the weather in Pune? | The weather tool sends the city name to [wttr.in](https://wttr.in). This requires internet access. |
+| How many sick days do I get? | The agent searches the sample policies and cites the matching passage. |
+
+The default home city is Hyderabad. Change `get_user_city()` in [tools.py](tools.py) to customize it. Press **Ctrl+C** during a reply to cancel that turn. Type `exit` to end the session. Conversation history stays in memory and clears on exit.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    CLI[Terminal] -->|Prompt and session history| Q[Qwen 3 8B via Ollama]
+    Q -->|Streamed answer| CLI
+    Q -->|Function call| T[Python tool dispatcher]
+    T --> L[Local clock or home city]
+    T --> W[Weather via wttr.in]
+    T --> R[Knowledge base search]
+    D[Text files] --> C[Split into sections]
+    C --> E[nomic-embed-text]
+    E --> V[Local JSON vector cache]
+    R --> F[Embed query with nomic-embed-text]
+    F --> S[Rank by cosine similarity]
+    V --> S
+    S -->|Top two passages and sources| Q
+    L --> Q
+    W --> Q
 ```
 
-Type `exit` to quit the assistant. Press Control-C in the first tab to stop Ollama. Chat runs locally. Weather requests send the requested city to wttr.in.
+[The chat loop](simple_ai_assistant.py) assembles streamed function calls, runs the requested tools, and sends their results back to Qwen. Each turn allows up to five model requests.
 
-### First-time installation
+### Retrieval-augmented generation (RAG)
 
-For a fresh installation with Homebrew, run these commands from the project folder.
+Add UTF-8 `.txt` files to [knowledge_base/](knowledge_base/). Separate sections with blank lines and give each section a descriptive heading.
 
-```sh
-brew install ollama python@3.15
-python3.15 -m venv .venv-mac
-.venv-mac/bin/python -m pip install -r requirements.txt
-ollama serve
-```
+On each search, [rag.py](rag.py) checks the current sections against the local vector cache. It embeds new or changed text, reuses vectors for unchanged text from the same embedding model, and drops deleted sections. The first search can take longer while the cache is built.
 
-Leave that terminal open. In another terminal, run `ollama pull llama3.2:3b`. Once the download finishes you can stop the first terminal with Control-C.
+The search tool returns the two highest-ranked sections. The prompt asks Qwen to cite its sources and say when the answer is missing. Check the cited text before relying on a policy answer.
 
-Create a file named `.env` in the project folder with these settings. The placeholder API key lets the OpenAI Python client connect to Ollama.
+## Configuration
 
-```ini
-BASE_URL=http://127.0.0.1:11434/v1
-API_KEY=ollama
-MODEL=llama3.2:3b
-```
+Copy [.env.example](.env.example) to `.env` and restart the assistant after changing settings.
 
-For a different tool-capable model, pull it with Ollama and update `MODEL` to match its name in `ollama list`. If you already have a server running, you can run the chat directly with `.venv-mac/bin/python simple_ai_assistant.py`.
+| Variable | Purpose |
+| --- | --- |
+| `BASE_URL` | Ollama's local OpenAI-compatible endpoint at `http://127.0.0.1:11434/v1` |
+| `API_KEY` | The local client accepts `ollama` as a placeholder. No OpenAI account is needed. |
+| `MODEL` | Chat model with tool support, initially `qwen3:8b` |
+| `EMBED_MODEL` | Embedding model, initially `nomic-embed-text` |
+| `KB_FOLDER` | Folder containing the source documents |
+| `VECTOR_STORE_FILE` | Generated JSON file containing document text and vectors |
+| `DEBUG` | Set to `True` with a capital T to print tool arguments, results, and retrieval scores. |
+
+Keep private documents outside the tracked sample folder. The cache and debug output can contain full passages. The default cache path and `.env` are ignored by Git.
+
+If a connection fails, check that Ollama is running and run `ollama list` to confirm both model names match your settings.
+
+## Examples and credits
+
+[code_snippets/](code_snippets/) contains standalone experiments with streaming, embeddings, and search. Some examples require extra packages. The sample knowledge base comes from [MAZHARMIK/python-ai-agent-ollama](https://github.com/MAZHARMIK/python-ai-agent-ollama/tree/main/knowledge_base).

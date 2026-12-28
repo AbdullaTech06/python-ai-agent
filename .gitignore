@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .DS_Store
 .venv-mac/
+.vscode/
+knowledge_base/vector_store.json
