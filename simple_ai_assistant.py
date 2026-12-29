@@ -1,23 +1,24 @@
 import os
 from types import SimpleNamespace
 
-from openai import OpenAI
+import httpx
+from openai import OpenAI, OpenAIError, APIConnectionError
 from dotenv import load_dotenv
 
+from memory import list_chats, load_chat, save_chat
 from tools import TOOLS,run_tool
 from Utilities.utilities import log
 
 load_dotenv()
 
 client=OpenAI(
+    max_retries=0,
     base_url=os.getenv("BASE_URL"),
     api_key=os.getenv("API_KEY")
 )
 
-messages=[]
 MAX_STEPS=5
-messages.append(
-    {
+SYSTEM_MESSAGE={
         "role":"system",
         "content":(
             "You are a helpful, humble assistant for Zorvex Technologies employees. "
@@ -31,7 +32,17 @@ messages.append(
             "Keep answers under 100 words."
         ),
     }
-)
+
+def model_context(messages):
+    """Keep the system prompt and whole recent turns, including tool exchanges."""
+    starts = [i for i, msg in enumerate(messages) if msg["role"] == "user"]
+    start = len(messages)
+    for i in reversed(starts[-8:]):
+        if start < len(messages) and sum(len(str(m)) for m in messages[i:]) > 8000:
+            break
+        start = i
+    return [SYSTEM_MESSAGE, *messages[start:]]
+
 
 def stream_chat(history):
     stream=client.chat.completions.create(
@@ -73,7 +84,7 @@ def stream_chat(history):
     finally:
         stream.close()
 
-    
+
     if label_printed:
         print()
 
@@ -101,10 +112,10 @@ def build_tool_calls_payload(tool_calls):
         payload.append(tool_call_dict)
     return payload
 
-def run_turn(user_input):
+def run_turn(messages, user_input):
     messages.append({"role": "user", "content": user_input})
     for steps in range(MAX_STEPS):
-        full_response,tool_calls=stream_chat(messages)
+        full_response,tool_calls=stream_chat(model_context(messages))
 
         if not tool_calls:
             messages.append({"role": "assistant", "content": full_response})
@@ -135,23 +146,110 @@ def run_turn(user_input):
         })
         print("Assistant: "+fallback)
 
+def show_chats(chats):
+    chat_number = 1
+    for chat in chats:
+        title = chat["title"]
+        count = chat["count"]
+        updated = chat["updated"]
 
-if __name__ == "__main__":
+        print(f"{chat_number}. {title} - {count} messages (Last updated: {updated})")
+        chat_number += 1
+
+def main():
+    messages = [SYSTEM_MESSAGE]
+    chat_file_path = None
+    # Before starting the chat, offer the user to resume the last message
+    existing_chats = list_chats()
+
+    if existing_chats:
+        last_chat = existing_chats[0]
+        answer = input(f"Continue your last chat \"{last_chat['title']}\"? (y/n): ")
+
+        if answer.strip().lower() in {"y", "yes"}:
+            data = load_chat(last_chat["path"])
+            if data is not None:
+                messages = [SYSTEM_MESSAGE] + data["messages"]
+                chat_file_path = last_chat["path"]
+                print(f"Resumed: {last_chat['title']} ({len(data['messages'])} messages)")
+
     while True:
-        try:
-            user_input = input("\nAbdulla : ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-        if user_input.lower() in {"exit", "quit", "bye", "goodbye"}:
-            break
+
+        user_input = input("\nAbdulla: ").strip()
         if not user_input:
             continue
 
-        turn_start = len(messages)
+        if user_input.lower() in ["exit", "quit", "bye", "goodbye"]:
+            break
+
+        # Now, user can also give commands like /new , /chats, /resume, /NEW, /CHATS, /RESUME
+
+        command = user_input.strip().lower()
+
+        if command == "/new":
+            messages = [SYSTEM_MESSAGE]
+            chat_file_path = None
+            print("Started a new chat. The old one is still saved.")
+            continue
+
+        if command == "/chats":
+            chats = list_chats()
+            if chats:
+                show_chats(chats)
+            else:
+                print("No saved chats yet.")
+            continue
+
+        if command == "/resume":
+            chats = list_chats()
+            if not chats:
+                print("No chats to resume.")
+                continue
+
+            show_chats(chats)
+            choice = input("Enter the Chat number to resume (Press Enter to cancel): ")
+            choice = choice.strip()
+
+            if not choice:
+                continue
+
+            if len(choice) > 10 or not choice.isdecimal() or not (1 <= int(choice) <= len(chats)):
+                print("Cancelled. Invalid Choice.")
+                continue
+
+            picked_chat = chats[int(choice) - 1]
+            data = load_chat(picked_chat["path"])
+            if data is None:
+                print("That chat could not be loaded.")
+                continue
+
+            messages = [SYSTEM_MESSAGE] + data["messages"]
+            chat_file_path = picked_chat["path"]
+            print(f"Resumed: {picked_chat['title']} ({len(data['messages'])} messages)")
+            continue
+
+        # Commit only complete turns to the conversation.
+        candidate = messages.copy()
         try:
-            run_turn(user_input)
+            run_turn(candidate, user_input)
         except KeyboardInterrupt:
-            # Discard incomplete requests and tool results together.
-            del messages[turn_start:]
-            print("\nResponse stopped")
+            print("\nResponse stopped.")
+            continue
+        except (APIConnectionError, httpx.TransportError):
+            print("\nConnection failed. Check Ollama with ollama list and retry.")
+            continue
+        except (OpenAIError, httpx.HTTPError) as exc:
+            print(f"\nModel request failed: {exc}")
+            continue
+        messages = candidate
+        try:
+            chat_file_path = save_chat(chat_file_path, messages[1:])
+        except OSError as exc:
+            print(f"Could not save chat: {exc}. This turn is only in memory.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print()

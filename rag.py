@@ -1,5 +1,6 @@
 import json
 import tempfile
+import math
 import os
 
 import numpy
@@ -103,17 +104,33 @@ def save_vector_store(chunks):
                 os.unlink(f.name)
 
 
-def load_chunks():
+def valid_vector(vector, dimension):
+    if not isinstance(vector, list) or not vector:
+        return False
+    if dimension is not None and len(vector) != dimension:
+        return False
+    try:
+        return (all(type(v) in (int, float) and math.isfinite(v) for v in vector)
+                and 0 < math.hypot(*vector) < math.inf)
+    except OverflowError:
+        return False
+
+
+def load_chunks(dimension=None):
     try:
         with open(VECTOR_STORE_FILE, encoding="utf-8") as f:
             cached = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (FileNotFoundError, ValueError, RecursionError):
         cached = []
 
+    if not isinstance(cached, list):
+        cached = []
     vectors = {
         item["text"]: item["vector"]
         for item in cached
-        if item.get("embedding_model") == EMBED_MODEL and item.get("vector")
+        if isinstance(item, dict) and isinstance(item.get("text"), str)
+        and item.get("embedding_model") == EMBED_MODEL
+        and valid_vector(item.get("vector"), dimension)
     }
     chunks = create_chunks()
     for chunk in chunks:
@@ -130,8 +147,8 @@ def load_chunks():
 
 #Search method to search the top_k chunks for a user_query
 def search(query, top_k=3):
-    chunks = load_chunks()
     query_vector = get_embedding(query)
+    chunks = load_chunks(len(query_vector))
 
     results = []
     for chunk in chunks:

@@ -49,7 +49,9 @@ On later runs, activate your environment and run `python simple_ai_assistant.py`
 | What's the weather in Pune? | The weather tool sends the city name to [wttr.in](https://wttr.in). This requires internet access. |
 | How many sick days do I get? | The agent searches the sample policies and cites the matching passage. |
 
-The default home city is Hyderabad. Change `get_user_city()` in [tools.py](tools.py) to customize it. Press **Ctrl+C** during a reply to cancel that turn. Type `exit` to end the session. Conversation history stays in memory and clears on exit.
+The default home city is Hyderabad. Change `get_user_city()` in [tools.py](tools.py) to customize it. Press **Ctrl+C** during a reply to cancel that turn. Type `exit` to end the session. Completed turns are saved locally as plain-text JSON, including tool results. On startup, enter `y` to continue your latest chat. Use `/chats` to list chats, `/resume` to pick one, or `/new` to start fresh.
+
+The full transcript stays on disk. Each model request includes the current turn and up to seven earlier turns, dropping older turns when the combined history exceeds roughly 8,000 characters. The current turn stays intact even if it exceeds that budget. This is a character estimate, not a token guarantee.
 
 ## Architecture
 
@@ -94,6 +96,7 @@ Copy [.env.example](.env.example) to `.env` and restart the assistant after chan
 | `EMBED_MODEL` | Embedding model, initially `nomic-embed-text` |
 | `KB_FOLDER` | Folder containing the source documents |
 | `VECTOR_STORE_FILE` | Generated JSON file containing document text and vectors |
+| `CHAT_FOLDER` | Defaults to `chat_history/`, ignored by Git. If you change this path, keep it outside the repository or ignore it too. |
 | `DEBUG` | Set to `True` with a capital T to print tool arguments, results, and retrieval scores. |
 
 Keep private documents outside the tracked sample folder. The cache and debug output can contain full passages. The default cache path and `.env` are ignored by Git.

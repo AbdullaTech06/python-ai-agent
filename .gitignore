@@ -6,3 +6,4 @@ __pycache__/
 .venv-mac/
 .vscode/
 knowledge_base/vector_store.json
+chat_history/

@@ -1,3 +1,9 @@
+from pathlib import Path
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import os
 from types import SimpleNamespace
 from openai import OpenAI
@@ -41,3 +47,6 @@ for chunk in stream:
 calls_list=[]
 for key in sorted(calls):
     calls_list.append(calls[key])
+
+for call in calls_list:
+    print(call.function.name, call.function.arguments)
